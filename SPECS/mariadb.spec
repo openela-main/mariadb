@@ -1,6 +1,8 @@
+ExcludeArch: %{ix86}
+
 # Plain package name for cases, where %%{name} differs (e.g. for versioned packages)
 %global majorname mariadb
-%global package_version 11.8.8
+%global package_version 11.8.9
 %global majorversion %(echo %{package_version} | cut -d'.' -f1-2 )
 
 # Set if this package will be the default one in distribution
@@ -15,7 +17,7 @@
 # The last version on which the full testsuite has been run
 # In case of further rebuilds of that version, don't require full testsuite to be run
 # run only "main" suite
-%global last_tested_version 11.8.8
+%global last_tested_version 11.8.9
 # Set to 1 to force run the testsuite even if it was already tested in current version
 %global force_run_testsuite 0
 
@@ -111,6 +113,9 @@
 %endif
 %endif
 
+# Disabled DuckDB as it contains a lot of bundled
+# libraries which we don't want to pull into RHEL
+%bcond_with duckdb
 
 %global selinuxtype targeted
 
@@ -120,6 +125,9 @@
 %bcond bundled_pcre 1
 %if %{with bundled_pcre}
 %global pcre_bundled_version 10.47
+%global pcre_patch_dir %{_vpath_builddir}/extra/pcre2/patches
+%else
+%global pcre_patch_dir ""
 %endif
 
 # To avoid issues with a breaking change in FMT library, bundle it on systems where FMT wasn't fixed yet
@@ -133,7 +141,7 @@
 %endif
 
 %if %{with bundled_fmt}
-%global fmt_bundled_version 12.1.0
+%global fmt_bundled_version 12.2.0
 %endif
 
 # Include systemd files
@@ -150,7 +158,7 @@
 # Defining where database data live
 %global dbdatadir        %{_localstatedir}/lib/mysql
 
-%global sysusersd_contents $(echo "u mysql 27 'MariaDB and MySQL Server' %{dbdatadir} -")
+%global sysusersd_contents $(echo "u mysql 27 'MariaDB and MySQL Server' /nonexistent -")
 
 %global temp_sysusers_file %( \
     TEMPFILE=$(mktemp); \
@@ -170,7 +178,7 @@
 
 Name:             %{majorname}
 Version:          %{package_version}
-Release:          1%{?with_debug:.debug}%{?dist}
+Release:          2%{?with_debug:.debug}%{?dist}
 Epoch:            3
 
 Summary:          A very fast and robust SQL database server
@@ -195,6 +203,7 @@ Source14:         mariadb-check-socket.sh
 Source15:         mariadb-scripts-common.sh
 Source16:         mariadb-check-upgrade.sh
 Source18:         mysql@.service.in
+Source19:         mariadb-check-user.sh
 Source50:         rh-skipped-tests-base.list
 Source51:         rh-skipped-tests-arm.list
 Source52:         rh-skipped-tests-s390.list
@@ -239,8 +248,16 @@ Patch14:          %{majorname}-mtr.patch
 
 Patch16:          %{majorname}-federated.patch
 Patch18:          pcre_bundling.patch
-#   Patch19: fix default Galera configuation file
-Patch19:          upstream_0a66c466f1772945d46b12bd340e1bd9adff4e9b.patch
+
+Patch20:          %{majorname}-pcre-CVE-2026-103111.patch
+Patch21:          %{majorname}-pcre-CVE-2026-86145.patch
+Patch22:          %{majorname}-pcre-CVE-2026-89161.patch
+
+# The patch for upstream conenctor-c ipv6 issues
+# https://jira.mariadb.org/browse/CONC-854
+# source: 
+# https://github.com/mariadb-corporation/mariadb-connector-c/commit/be67a4fc1e0493913732df90e562f122bff9dfe3
+Patch23:          upstream_be67a4fc1e0493913732df90e562f122bff9dfe3.patch
 
 # This macro is used for package/sub-package names in the entire specfile
 %if %?mariadb_default
@@ -877,7 +894,11 @@ mv %{SOURCE1} %{_vpath_builddir}/extra/libfmt/
 %endif
 %if %{with bundled_pcre}
 mkdir -p %{_vpath_builddir}/extra/pcre2/
+mkdir -p %{pcre_patch_dir}
 mv %{SOURCE4} %{_vpath_builddir}/extra/pcre2/
+mv %{PATCH20} %{pcre_patch_dir}
+mv %{PATCH21} %{pcre_patch_dir}
+mv %{PATCH22} %{pcre_patch_dir}
 %endif
 
 # Remove JAR files that upstream puts into tarball
@@ -901,7 +922,8 @@ rm -r storage/rocksdb/
 %if %{with bundled_pcre}
 %patch -P18 -p1
 %endif
-%patch -P19 -p1
+
+%patch -P23 -p1
 
 # generate a list of tests that fail, but are not disabled by upstream
 cat %{SOURCE50} | tee -a mysql-test/unstable-tests
@@ -920,7 +942,7 @@ cat %{SOURCE53} | tee -a mysql-test/unstable-tests
 %endif
 
 cp %{SOURCE2} %{SOURCE3} %{SOURCE10} %{SOURCE11} %{SOURCE12} \
-   %{SOURCE14} %{SOURCE15} %{SOURCE16} %{SOURCE18} %{SOURCE70} %{SOURCE73} scripts
+   %{SOURCE14} %{SOURCE15} %{SOURCE16} %{SOURCE18} %{SOURCE19} %{SOURCE70} %{SOURCE73} scripts
 
 # Create a sysusers.d config file
 # We no longer enforce the hardcoded UID/GID 27.
@@ -1023,6 +1045,7 @@ CXXFLAGS="$CFLAGS"; CPPFLAGS="$CFLAGS"; export CFLAGS CXXFLAGS CPPFLAGS
          -DENABLE_DTRACE=ON \
          -DSECURITY_HARDENED=OFF \
          -DWITH_PCRE=%{?with_bundled_pcre:bundled}%{!?with_bundled_pcre:system} \
+         -DPCRE2_PATCH_DIR=%{pcre_patch_dir} \
          -DWITH_WSREP=%{?with_galera:ON}%{!?with_galera:OFF} \
          -DWITH_INNODB_DISALLOW_WRITES=%{?with_galera:ON}%{!?with_galera:OFF} \
          -DWITH_EMBEDDED_SERVER=%{?with_embedded:ON}%{!?with_embedded:OFF} \
@@ -1042,6 +1065,7 @@ CXXFLAGS="$CFLAGS"; CPPFLAGS="$CFLAGS"; export CFLAGS CXXFLAGS CPPFLAGS
          -DPLUGIN_OQGRAPH=%{?with_oqgraph:DYNAMIC}%{!?with_oqgraph:NO} \
          -DPLUGIN_CRACKLIB_PASSWORD_CHECK=%{?with_cracklib:DYNAMIC}%{!?with_cracklib:NO} \
          -DPLUGIN_ROCKSDB=%{?with_rocksdb:DYNAMIC}%{!?with_rocksdb:NO} \
+         -DPLUGIN_DUCKDB=%{?with_duckdb:DYNAMIC}%{!?with_duckdb:NO} \
          -DPLUGIN_SPHINX=%{?with_sphinx:DYNAMIC}%{!?with_sphinx:NO} \
          -DPLUGIN_CONNECT=%{?with_connect:DYNAMIC}%{!?with_connect:NO} \
          -DPLUGIN_S3=%{?with_s3:DYNAMIC}%{!?with_s3:NO} \
@@ -1124,6 +1148,7 @@ install -D -p -m 644 %{_vpath_builddir}/scripts/mysql@.service %{buildroot}%{_un
 install -p -m 755 %{_vpath_builddir}/scripts/mariadb-prepare-db-dir %{buildroot}%{_libexecdir}/mariadb-prepare-db-dir
 install -p -m 755 %{_vpath_builddir}/scripts/mariadb-check-socket %{buildroot}%{_libexecdir}/mariadb-check-socket
 install -p -m 755 %{_vpath_builddir}/scripts/mariadb-check-upgrade %{buildroot}%{_libexecdir}/mariadb-check-upgrade
+install -p -m 755 %{_vpath_builddir}/scripts/mariadb-check-user %{buildroot}%{_libexecdir}/mariadb-check-user
 install -p -m 644 %{_vpath_builddir}/scripts/mariadb-scripts-common %{buildroot}%{_libexecdir}/mariadb-scripts-common
 
 # Install downstream version of tmpfiles
@@ -1315,7 +1340,7 @@ rm %{buildroot}%{_mandir}/man1/{mariadb-client-test-embedded,mariadb-test-embedd
 %endif
 %if %{with pam}
 rm %{buildroot}/suite/plugins/pam/mariadb_mtr
-rm %{buildroot}/suite/plugins/pam/pam_mariadb_mtr.so
+rm %{buildroot}%{_libdir}/%{majorname}/plugin/test_pam_modules/pam_mariadb_mtr.so
 # endif pam
 %endif
 rm %{buildroot}%{_bindir}/{mysql_client_test,mysqltest}
@@ -1697,6 +1722,7 @@ fi
 %{_libexecdir}/mariadb-prepare-db-dir
 %{_libexecdir}/mariadb-check-socket
 %{_libexecdir}/mariadb-check-upgrade
+%{_libexecdir}/mariadb-check-user
 %{_libexecdir}/mariadb-scripts-common
 
 # Remember to also update the mariadb.tmpfiles.d.in file when updating these permissions
@@ -1860,6 +1886,16 @@ fi
 %endif
 
 %changelog
+* Tue Oct 20 2026 Pavol Sloboda <psloboda@redhat.com> - 3:11.8.9-2
+- Stopped building for i686
+
+* Tue Oct 20 2026 Pavol Sloboda <psloboda@redhat.com> - 3:11.8.9-1
+- Rebase to 11.8.9
+
+* Tue Oct 06 2026 Pavol Sloboda <psloboda@redhat.com> - 3:11.8.8-2
+- Release bump for pcre2 CVE fixes
+- Resolves: CVE-2026-103111, CVE-2026-86145, CVE-2026-89161
+
 * Wed Jun 03 2026 Pavol Sloboda <psloboda@redhat.com> - 3:11.8.8-1
 - Rebase to 11.8.8
 
