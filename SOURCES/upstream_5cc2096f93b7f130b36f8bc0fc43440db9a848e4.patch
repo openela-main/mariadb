@@ -46,7 +46,7 @@ index 2bd6daaea17c..64d5192a49dd 100644
 +++ b/Docs/INSTALL-BINARY
 @@ -154,7 +154,7 @@ shell> chown -R mysql data
         script itself and at
-        https://mariadb.com/kb/en/starting-and-stopping-mariadb-automatically.
+        https://mariadb.com/docs/server/server-management/starting-and-stopping-mariadb/starting-and-stopping-mariadb-automatically
     10. You can set up new accounts using the bin/mysql_setpermission
 -       script if you install the DBI and DBD::mysql Perl modules. See
 +       script if you install the DBI and DBD::MariaDB Perl modules. See

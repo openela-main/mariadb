@@ -18,7 +18,7 @@ ExcludeArch: %{ix86}
 # The last version on which the full testsuite has been run
 # In case of further rebuilds of that version, don't require full testsuite to be run
 # run only "main" suite
-%global last_tested_version 10.11.18
+%global last_tested_version 10.11.19
 # Set to 1 to force run the testsuite even if it was already tested in current version
 %global force_run_testsuite 0
 
@@ -119,7 +119,7 @@ ExcludeArch: %{ix86}
 # See mariadb-libfmt.patch for detailed description.
 %bcond_without bundled_fmt
 %if %{with bundled_fmt}
-%global fmt_bundled_version 11.0.2
+%global fmt_bundled_version 12.2.0
 %endif
 
 # Use main python interpretter version
@@ -144,7 +144,7 @@ ExcludeArch: %{ix86}
 # Defining where database data live
 %global dbdatadir %{_localstatedir}/lib/mysql
 # Home directory of mysql user should be same for all packages that create it
-%global mysqluserhome /var/lib/mysql
+%global mysqluserhome /nonexistent
 
 # Provide mysql names for compatibility
 %if 0%{?fedora}
@@ -157,7 +157,7 @@ ExcludeArch: %{ix86}
 %global sameevr   %{epoch}:%{version}-%{release}
 
 Name:             mariadb
-Version:          10.11.18
+Version:          10.11.19
 Release:          1%{?with_debug:.debug}%{?dist}
 Epoch:            3
 
@@ -182,6 +182,7 @@ Source14:         mysql-check-socket.sh
 Source15:         mysql-scripts-common.sh
 Source16:         mysql-check-upgrade.sh
 Source18:         mysql@.service.in
+Source19:         mysql-check-user.sh
 Source50:         rh-skipped-tests-base.list
 Source51:         rh-skipped-tests-arm.list
 Source52:         rh-skipped-tests-s390.list
@@ -806,7 +807,13 @@ mkdir -p %{_vpath_builddir}/bundles
 cp %{SOURCE1} %{_vpath_builddir}/bundles/
 
 cp %{SOURCE2} %{SOURCE3} %{SOURCE10} %{SOURCE11} %{SOURCE12} \
-   %{SOURCE14} %{SOURCE15} %{SOURCE16} %{SOURCE18} %{SOURCE70} %{SOURCE73} scripts
+   %{SOURCE14} %{SOURCE15} %{SOURCE16} %{SOURCE18} %{SOURCE19} %{SOURCE70} %{SOURCE73} scripts
+
+# Create a sysusers.d config file
+# We no longer enforce the hardcoded UID/GID 27.
+cat > support-files/%{name}.sysusers.conf << EOF
+u mysql 27 'MariaDB and MySQL Server' /nonexistent -
+EOF
 
 %if %{with galera}
 # prepare selinux policy
@@ -1032,6 +1039,9 @@ rm %{buildroot}%{_libexecdir}/rcmysql
 install -D -p -m 644 %{_vpath_builddir}/scripts/mysql.service %{buildroot}%{_unitdir}/%{daemon_name}.service
 install -D -p -m 644 %{_vpath_builddir}/scripts/mysql@.service %{buildroot}%{_unitdir}/%{daemon_name}@.service
 
+# Install downstream version of sysusers.d config
+install -m0644 -D support-files/%{name}.sysusers.conf %{buildroot}%{_sysusersdir}/%{name}.conf
+
 # Install downstream version of tmpfiles
 install -D -p -m 0644 %{_vpath_builddir}/scripts/mysql.tmpfiles.d %{buildroot}%{_tmpfilesdir}/%{name}.conf
 %if 0%{?mysqld_pid_dir:1}
@@ -1042,6 +1052,7 @@ echo "d %{pidfiledir} 0755 mysql mysql -" >>%{buildroot}%{_tmpfilesdir}/%{name}.
 install -p -m 755 %{_vpath_builddir}/scripts/mysql-prepare-db-dir %{buildroot}%{_libexecdir}/mysql-prepare-db-dir
 install -p -m 755 %{_vpath_builddir}/scripts/mysql-check-socket %{buildroot}%{_libexecdir}/mysql-check-socket
 install -p -m 755 %{_vpath_builddir}/scripts/mysql-check-upgrade %{buildroot}%{_libexecdir}/mysql-check-upgrade
+install -p -m 755 %{_vpath_builddir}/scripts/mysql-check-user %{buildroot}%{_libexecdir}/mysql-check-user
 install -p -m 644 %{_vpath_builddir}/scripts/mysql-scripts-common %{buildroot}%{_libexecdir}/mysql-scripts-common
 
 # install aditional galera selinux policy
@@ -1222,7 +1233,7 @@ bulgarian,chinese,georgian}
 %if %{without test}
 %if %{with embedded}
 rm %{buildroot}%{_bindir}/{mysql_client_test_embedded,mysqltest_embedded}
-rm %{buildroot}%{_bindir}/{mariadb-client-test-embedded,mariadb-test-embedded}
+rm %{buildroot}%{_bindir}/{mariadb-client-test-embedded,mariadb-test-embedded,test-connect-t}
 rm %{buildroot}%{_mandir}/man1/{mysql_client_test_embedded,mysqltest_embedded}.1*
 rm %{buildroot}%{_mandir}/man1/{mariadb-client-test-embedded,mariadb-test-embedded}.1*
 %endif # embedded
@@ -1232,7 +1243,7 @@ rm %{buildroot}%{_mandir}/man1/{mysql_client_test,mysqltest,my_safe_process}.1*
 rm %{buildroot}%{_mandir}/man1/{mariadb-client-test,mariadb-test}.1*
 rm %{buildroot}%{_mandir}/man1/{mysql-test-run,mysql-stress-test}.pl.1*
 rm %{buildroot}/suite/plugins/pam/mariadb_mtr
-rm %{buildroot}/suite/plugins/pam/pam_mariadb_mtr.so
+rm %{buildroot}%{_libdir}/%{pkg_name}/plugin/test_pam_modules/pam_mariadb_mtr.so
 %endif
 
 %if %{without galera}
@@ -1574,6 +1585,7 @@ fi
 %{_libexecdir}/mysql-prepare-db-dir
 %{_libexecdir}/mysql-check-socket
 %{_libexecdir}/mysql-check-upgrade
+%{_libexecdir}/mysql-check-user
 %{_libexecdir}/mysql-scripts-common
 
 %attr(0755,mysql,mysql) %dir %{pidfiledir}
@@ -1708,6 +1720,9 @@ fi
 %endif
 
 %changelog
+* Tue Oct 20 2026 Pavol Sloboda <psloboda@redhat.com> - 3:10.11.19-1
+- Rebase to 10.11.19
+
 * Wed Jun 03 2026 Pavol Sloboda <psloboda@redhat.com> - 3:10.11.18-1
 - Rebase to 10.11.18
 
